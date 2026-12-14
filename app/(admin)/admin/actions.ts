@@ -1,13 +1,13 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   ADMIN_COOKIE,
   ADMIN_SESSION_SECONDS,
-  checkPassword,
-  newSessionToken,
+  createSession,
+  isAdminConfigured,
   requireAdmin,
 } from "@/lib/admin-auth";
 import {
@@ -38,18 +38,25 @@ import {
   updateConcursoRow,
   updatePruebaRow,
 } from "@/lib/concursos";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 import { deleteMiembroRow, insertMiembro, parseMiembroForm, updateMiembroRow } from "@/lib/equipo";
 
-export type LoginState = { error: string | null };
+export type LoginState = { error: string | null; ok?: boolean };
+
+// Frena a quien pruebe contraseñas al azar.
+const loginLimiter = createRateLimiter({ limit: 10, windowMs: 10 * 60 * 1000 });
 
 export async function login(
   _prev: LoginState,
   formData: FormData,
 ): Promise<LoginState> {
   const password = String(formData.get("password") ?? "");
-  const token = newSessionToken();
-  if (!token) return { error: "Falta ADMIN_PASSWORD en el servidor." };
-  if (!checkPassword(password)) return { error: "Contraseña incorrecta." };
+  if (!isAdminConfigured()) return { error: "Falta ADMIN_PASSWORD en el servidor." };
+  if (!loginLimiter(clientIp({ headers: await headers() })).allowed) {
+    return { error: "Demasiados intentos. Espera unos minutos." };
+  }
+  const token = createSession(password);
+  if (!token) return { error: "Contraseña incorrecta." };
 
   (await cookies()).set(ADMIN_COOKIE, token, {
     httpOnly: true,
@@ -60,7 +67,7 @@ export async function login(
     maxAge: ADMIN_SESSION_SECONDS,
   });
   revalidatePath("/admin", "layout");
-  return { error: null };
+  return { error: null, ok: true };
 }
 
 export async function logout() {

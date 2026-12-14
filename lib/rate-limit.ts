@@ -38,7 +38,7 @@ export function createRateLimiter({
 }
 
 // IP del cliente según los headers del proxy (Vercel y la mayoría de hostings los fijan).
-export function clientIp(request: Request) {
+export function clientIp(request: { headers: Pick<Headers, "get"> }) {
   const forwarded = request.headers.get("x-forwarded-for");
   return (
     forwarded?.split(",")[0]?.trim() ||
