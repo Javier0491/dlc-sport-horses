@@ -1,45 +1,63 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { GALERIA_LIMITES as L, type GaleriaItem } from "@/lib/contenido-types";
+import { isAllowedImageUrl } from "@/lib/image-url";
+import type { Lugar } from "./ContentTabs";
 import { hintClass, inputClass, labelClass } from "./form-styles";
 import ImageUploadField from "./ImageUploadField";
+import type { FotoEnUso } from "./MediaPicker";
+
+// Tipo propio para el arrastre: así soltar una franja en un campo de texto no escribe nada.
+const DRAG_TYPE = "application/x-dlc-franja";
 
 // Editor de la galería expansiva de El Rancho: lista ordenada de franjas (foto,
 // título, categoría, etiquetas y enlace). Viaja con el formulario como JSON en
 // el campo oculto `galeria`; el orden aquí es el orden en la web.
 export default function ExpandingGalleryEditor({
-  initial,
+  items,
   hint,
+  lugares,
+  enUso,
+  onPasar,
   onBusyChange,
   onChange,
 }: {
-  initial: GaleriaItem[];
+  items: GaleriaItem[];
   hint: string;
+  lugares: Lugar[];
+  enUso: FotoEnUso[];
+  onPasar: (desdeId: string, hastaId: string) => void;
   onBusyChange?: (busy: boolean) => void;
-  onChange?: () => void;
+  // Recibe una función sobre la lista actual: una foto que termina de subir no
+  // deshace lo que se ordenó o escribió mientras tanto.
+  onChange: (cambio: (list: GaleriaItem[]) => GaleriaItem[]) => void;
 }) {
-  const [items, setItems] = useState(initial);
   // Las etiquetas se escriben separadas por comas; se guarda el texto tal cual
   // mientras se edita para no comerse la coma que se acaba de escribir.
   const [tagText, setTagText] = useState<Record<string, string>>(() =>
-    Object.fromEntries(initial.map((item) => [item.id, item.tags.join(", ")])),
+    Object.fromEntries(items.map((item) => [item.id, item.tags.join(", ")])),
   );
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
 
-  const update = (next: GaleriaItem[]) => {
-    setItems(next);
-    onChange?.();
-  };
   const edit = (id: string, patch: Partial<GaleriaItem>) =>
-    update(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= items.length) return;
-    const next = [...items];
-    [next[from], next[to]] = [next[to], next[from]];
-    update(next);
+    onChange((list) => list.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  // Coloca la franja en esa posición; las demás se recorren.
+  const move = (id: string, to: number) =>
+    onChange((list) => {
+      const item = list.find((x) => x.id === id);
+      if (!item || to < 0 || to >= list.length) return list;
+      const next = list.filter((x) => x.id !== id);
+      next.splice(to, 0, item);
+      return next;
+    });
+  const add = () => {
+    const id = crypto.randomUUID();
+    onChange((list) => [...list, { id, title: "", category: "", image_url: "", tags: [] }]);
   };
-  const add = () =>
-    update([...items, { id: crypto.randomUUID(), title: "", category: "", image_url: "", tags: [] }]);
+  const lugarDe = (id: string) => lugares.find((l) => l.franjaId === id)?.id ?? "";
 
   return (
     <div>
@@ -52,6 +70,54 @@ export default function ExpandingGalleryEditor({
       </div>
       <p className={hintClass}>{hint}</p>
 
+      {items.length > 1 && (
+        <div className="mt-4 rounded-md border border-dlc-arena bg-white p-3">
+          <p className="text-xs font-medium text-neutral-600">
+            Ordenar: arrastra las fotos, o usa las flechas de cada franja.
+          </p>
+          <ol className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8">
+            {items.map((item, i) => (
+              <li
+                key={item.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(DRAG_TYPE, item.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  setDragged(item.id);
+                }}
+                onDragOver={(e) => {
+                  if (!dragged) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setOver(item.id);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragged && dragged !== item.id) move(dragged, i);
+                  setDragged(null);
+                  setOver(null);
+                }}
+                onDragEnd={() => {
+                  setDragged(null);
+                  setOver(null);
+                }}
+                title={item.title || "Nueva franja"}
+                className={`relative aspect-[3/4] cursor-grab overflow-hidden rounded border-2 bg-dlc-arena ${
+                  over === item.id && dragged !== item.id ? "border-dlc-cuero" : "border-transparent"
+                } ${dragged === item.id ? "opacity-40" : ""}`}
+              >
+                {item.image_url && isAllowedImageUrl(item.image_url) && (
+                  <Image src={item.image_url} alt="" fill unoptimized draggable={false} className="object-cover" />
+                )}
+                <span className="absolute inset-x-0 bottom-0 truncate bg-dlc-negro/70 px-1 py-0.5 text-[10px] text-dlc-marfil">
+                  {i + 1} · {item.title || "Nueva"}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       <ol className="mt-4 space-y-4">
         {items.map((item, i) => (
           <li key={item.id} className="rounded-md border border-dlc-arena bg-white p-4">
@@ -62,7 +128,7 @@ export default function ExpandingGalleryEditor({
               <div className="flex gap-1 text-xs">
                 <button
                   type="button"
-                  onClick={() => move(i, i - 1)}
+                  onClick={() => move(item.id, i - 1)}
                   disabled={i === 0}
                   aria-label={`Mover la franja ${i + 1} antes`}
                   className="rounded border border-dlc-arena px-2.5 py-1 hover:bg-dlc-marfil disabled:opacity-30"
@@ -71,7 +137,7 @@ export default function ExpandingGalleryEditor({
                 </button>
                 <button
                   type="button"
-                  onClick={() => move(i, i + 1)}
+                  onClick={() => move(item.id, i + 1)}
                   disabled={i === items.length - 1}
                   aria-label={`Mover la franja ${i + 1} después`}
                   className="rounded border border-dlc-arena px-2.5 py-1 hover:bg-dlc-marfil disabled:opacity-30"
@@ -80,7 +146,7 @@ export default function ExpandingGalleryEditor({
                 </button>
                 <button
                   type="button"
-                  onClick={() => update(items.filter((x) => x.id !== item.id))}
+                  onClick={() => onChange((list) => list.filter((x) => x.id !== item.id))}
                   className="rounded border border-red-200 px-2.5 py-1 text-red-700 hover:bg-red-50"
                 >
                   Quitar
@@ -92,7 +158,10 @@ export default function ExpandingGalleryEditor({
               <ImageUploadField
                 name={`galeria_foto_${i}`}
                 label="Foto"
-                initial={item.image_url}
+                value={item.image_url}
+                enUso={enUso}
+                destinos={lugares.filter((l) => l.franjaId !== item.id)}
+                onMover={(hasta) => onPasar(lugarDe(item.id), hasta)}
                 hint="Horizontal, de buena resolución."
                 onBusyChange={onBusyChange}
                 onChange={(url) => edit(item.id, { image_url: url })}

@@ -14,6 +14,7 @@ import {
   createVideoUpload,
   deleteImage,
   deleteR2Media,
+  listPhotos,
   uploadImage,
   type MediaItem,
 } from "@/lib/storage";
@@ -84,6 +85,16 @@ export async function uploadMedia(formData: FormData): Promise<Result<MediaItem>
     const item = await uploadImage(file);
     revalidatePath("/admin/media");
     return { ok: true, data: item };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+// Fotos ya subidas, para elegirlas desde cualquier formulario («Elegir de Medios»).
+export async function listarFotos(): Promise<Result<MediaItem[]>> {
+  try {
+    await requireAdmin();
+    return { ok: true, data: await listPhotos() };
   } catch (err) {
     return failure(err);
   }

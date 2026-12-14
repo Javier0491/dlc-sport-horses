@@ -77,11 +77,24 @@ async function uploadToR2(file: File, contentType: string, onProgress?: Progress
   return data.publicUrl as string;
 }
 
+// Como uploadToR2, pero si R2 rechaza o corta la subida (p. ej. su CORS no admite
+// el dominio del panel) devuelve null para que la foto se suba por Supabase.
+async function tryPhotoOnR2(file: File, onProgress?: Progress) {
+  try {
+    return await uploadToR2(file, file.type, onProgress);
+  } catch (err) {
+    // r2Available solo es true si el servidor ya autorizó una subida: lo que falla es el envío.
+    if (!r2Available) throw err;
+    console.warn("[panel] R2 no aceptó la foto; se usa Supabase.", err);
+    return null;
+  }
+}
+
 // Optimiza la foto en el navegador y la sube. Devuelve la URL pública.
 export async function uploadImageFile(file: File, onProgress?: Progress): Promise<string> {
   if (r2Available !== false) {
     const hd = await prepareImage(file, "hd");
-    const url = await uploadToR2(hd, hd.type, onProgress);
+    const url = await tryPhotoOnR2(hd, onProgress);
     if (url) return url;
   }
 

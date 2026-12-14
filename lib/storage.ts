@@ -152,6 +152,19 @@ export async function listR2Media(): Promise<MediaItem[]> {
     }));
 }
 
+// Solo las fotos de los dos almacenes, lo más reciente primero. Si uno falla se
+// muestran las del otro; solo hay error si fallan los dos.
+export async function listPhotos(): Promise<MediaItem[]> {
+  const results = await Promise.allSettled([listR2Media(), listMedia()]);
+  const failed = results.filter((r) => r.status === "rejected");
+  for (const r of failed) console.error("[media] listPhotos", r.reason);
+  if (failed.length === results.length) throw new Error("No se pudo leer la biblioteca de Medios.");
+  return results
+    .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+    .filter((item) => item.kind === "image")
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+}
+
 export async function deleteR2Media(key: string): Promise<void> {
   if (!isPanelKey(key)) throw new Error("Ruta de archivo inválida.");
   await deleteR2Object(key);
